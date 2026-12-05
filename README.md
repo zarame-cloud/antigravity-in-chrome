@@ -86,7 +86,7 @@ Then remove the extension from `chrome://extensions` (and Edge or Brave if you u
 |---|---|
 | The agent says *"Chrome is not connected"* | Make sure the browser is running, the extension is enabled and Developer mode is on. If you moved the folder or reinstalled Node.js, run `install.ps1` again. |
 | The extension's popup says another browser is connected | Only one browser can be connected at a time. Close the other browser completely. |
-| The agent reaches the wrong browser, or says no browser window is available | Edge and Chrome can keep running in the background with no window (Edge: *Startup boost* and *Continue running background extensions and apps when Microsoft Edge is closed*; Chrome: *Continue running background apps when Google Chrome is closed*). If the extension is installed in that browser too, it may hold the connection. Turn those settings off, or remove the extension from the browser you do not use. |
+| The agent reaches the wrong browser, or says no browser window is available | Edge and Chrome can keep running in the background with no window (Edge: *Startup boost* and *Continue running background extensions and apps when Edge is closed*; Chrome: *Continue running background apps when Google Chrome is closed*). If the extension is installed in that browser too, it may hold the connection. Turn those settings off, or remove the extension from the browser you do not use. |
 | `install.ps1` cannot be run | Start it exactly as shown above (`powershell -ExecutionPolicy Bypass -File .\install.ps1`). |
 | Screenshots fail or are slow | Chrome stops drawing windows that are minimized or completely covered. Bring the window into view, or let the agent use the text snapshot instead. |
 
