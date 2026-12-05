@@ -26,7 +26,7 @@ export const USER_STOP_MESSAGE =
   '(for example the built-in browser). Ask the user whether and how to continue. ' +
   "Only the user can resume, from the extension's popup.";
 const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 4_000, 4_000];
-const CONFLICT_RECONNECT_MS = 4_000;
+export const CONFLICT_RECONNECT_MS = 30_000;
 
 function detectBrowserFallbackFromNavigator() {
   try {
@@ -1574,6 +1574,17 @@ export function createServiceWorkerRuntime(options = {}) {
     }
   }
 
+  function notifyPopupStatusChanged() {
+    try {
+      const p = chromeApi.runtime?.sendMessage?.({ type: 'popupStatusChanged' });
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {});
+      }
+    } catch {
+      // Ignore if no popup is open.
+    }
+  }
+
   async function handleIncomingNativeMessage(msg) {
     if (!msg || typeof msg !== 'object') {
       return;
@@ -1594,6 +1605,7 @@ export function createServiceWorkerRuntime(options = {}) {
         pipePath: msg.pipePath ?? null,
         browser: connectedBrowser,
       });
+      notifyPopupStatusChanged();
       return;
     }
 
@@ -1604,30 +1616,27 @@ export function createServiceWorkerRuntime(options = {}) {
         if (incomingName && incomingName !== 'Unknown') {
           connectedBrowser = { name: incomingName, exe: incomingExe };
           diagnostics.record('nm_host_browser_detected', { browser: connectedBrowser });
+          notifyPopupStatusChanged();
         }
       }
       return;
     }
 
     if (msg.type === 'host_conflict') {
-      const activeBrowser =
-        msg.activeBrowser && typeof msg.activeBrowser === 'object'
-          ? {
-              name:
-                typeof msg.activeBrowser.name === 'string' && msg.activeBrowser.name
-                  ? msg.activeBrowser.name
-                  : 'another browser',
-              exe: typeof msg.activeBrowser.exe === 'string' ? msg.activeBrowser.exe : '',
-            }
-          : { name: 'another browser', exe: '' };
+      const rawActiveName =
+        typeof msg.activeBrowser?.name === 'string' ? msg.activeBrowser.name.trim() : '';
+      const activeBrowser = {
+        name: rawActiveName && rawActiveName !== 'Unknown' ? rawActiveName : 'another browser',
+        exe: typeof msg.activeBrowser?.exe === 'string' ? msg.activeBrowser.exe.trim() : '',
+      };
       if (msg.currentBrowser && typeof msg.currentBrowser === 'object') {
-        connectedBrowser = {
-          name:
-            typeof msg.currentBrowser.name === 'string' && msg.currentBrowser.name
-              ? msg.currentBrowser.name
-              : connectedBrowser.name,
-          exe: typeof msg.currentBrowser.exe === 'string' ? msg.currentBrowser.exe : connectedBrowser.exe,
-        };
+        const incomingName =
+          typeof msg.currentBrowser.name === 'string' ? msg.currentBrowser.name.trim() : '';
+        const incomingExe =
+          typeof msg.currentBrowser.exe === 'string' ? msg.currentBrowser.exe.trim() : '';
+        if (incomingName && incomingName !== 'Unknown') {
+          connectedBrowser = { name: incomingName, exe: incomingExe };
+        }
       }
       hostConflict = {
         activeBrowser,
@@ -1640,6 +1649,7 @@ export function createServiceWorkerRuntime(options = {}) {
         activeHostPid: msg.activeHostPid ?? null,
         currentBrowser: connectedBrowser,
       });
+      notifyPopupStatusChanged();
       return;
     }
 

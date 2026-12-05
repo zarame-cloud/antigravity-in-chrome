@@ -15,11 +15,13 @@ import {
 } from './nm-protocol.mjs';
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
-const LISTEN_RETRY_COUNT = 3;
-const LISTEN_RETRY_DELAY_MS = 250;
-const CONFLICT_PROBE_TIMEOUT_MS = 1_000;
+const LISTEN_RETRY_COUNT = 2;
+const LISTEN_RETRY_DELAY_MS = 100;
+const WATCHER_ACK_TIMEOUT_MS = 1_000;
+const WATCHER_RECLAIM_BASE_DELAY_MS = 25;
+const WATCHER_RECLAIM_JITTER_MS = 35;
+const WATCHER_ERROR_BACKOFF_MS = 200;
 const BROWSER_DETECT_TIMEOUT_MS = 8_000;
-const BROWSER_DETECT_INITIAL_WAIT_MS = 1_500;
 const BROWSER_DETECT_RETRY_DELAY_MS = 2_000;
 
 const KNOWN_BROWSERS = new Map([
@@ -94,43 +96,6 @@ export async function detectParentBrowserInfo(pid = process.pid, { timeoutMs = B
   });
 }
 
-function probeExistingPipeHost(pipePath) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (val) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      try {
-        sock.destroy();
-      } catch {
-        // Ignore cleanup errors.
-      }
-      resolve(val);
-    };
-
-    const timer = setTimeout(() => finish(null), CONFLICT_PROBE_TIMEOUT_MS);
-    const sock = net.createConnection(pipePath);
-    const dec = new NdjsonDecoder({
-      onMessage: (msg) => {
-        if (msg && msg.id === 'conflict_probe' && msg.ok && msg.result) {
-          finish(msg.result);
-        }
-      },
-      onError: () => {},
-    });
-
-    sock.on('connect', () => {
-      writePipeJson(sock, { id: 'conflict_probe', type: 'host_ping' });
-    });
-    sock.on('data', (chunk) => dec.push(chunk));
-    sock.on('error', () => finish(null));
-    sock.on('close', () => finish(null));
-  });
-}
-
 function resolveDefaultLogPath() {
   const base = process.env.LOCALAPPDATA || os.tmpdir();
   return path.join(base, 'agy-in-chrome', 'host.log');
@@ -199,16 +164,43 @@ export class NativeHostBridge {
   #log;
   #allowDevConfig;
   #browserInfo;
+  #detectBrowser;
+  #browserDetectRetryDelayMs;
+  #watcherReclaimBaseDelayMs;
+  #watcherReclaimJitterMs;
   #server = null;
   #connections = new Map();
+  #watcherSockets = new Map();
   #pending = new Map();
   #nextConnId = 1;
   #stdoutWriteQueue = Promise.resolve();
+  #stdinBound = false;
+  #mode = 'idle'; // 'idle' | 'owner' | 'watcher'
   #readySent = false;
+  #browserDetectionStarted = false;
+  #browserDetectRetryTimer = null;
+  #browserDetectRetryResolve = null;
+  #watcherClientSocket = null;
+  #watcherRetryTimer = null;
+  #watcherRetryResolve = null;
+  #watcherLoopActive = false;
+  #lastConflictOwnerKey = null;
   #closed = false;
   #onShutdown;
 
-  constructor({ stdin, stdout, pipePath, log, onShutdown, allowDevConfig, browserInfo }) {
+  constructor({
+    stdin,
+    stdout,
+    pipePath,
+    log,
+    onShutdown,
+    allowDevConfig,
+    browserInfo,
+    detectBrowser = null,
+    browserDetectRetryDelayMs = BROWSER_DETECT_RETRY_DELAY_MS,
+    watcherReclaimBaseDelayMs = WATCHER_RECLAIM_BASE_DELAY_MS,
+    watcherReclaimJitterMs = WATCHER_RECLAIM_JITTER_MS,
+  }) {
     this.#stdin = stdin;
     this.#stdout = stdout;
     this.#pipePath = pipePath;
@@ -223,6 +215,22 @@ export class NativeHostBridge {
             exe: typeof browserInfo.exe === 'string' ? browserInfo.exe : '',
           }
         : { name: 'Unknown', exe: '' };
+    this.#detectBrowser = typeof detectBrowser === 'function' ? detectBrowser : null;
+    this.#browserDetectRetryDelayMs = browserDetectRetryDelayMs;
+    this.#watcherReclaimBaseDelayMs = watcherReclaimBaseDelayMs;
+    this.#watcherReclaimJitterMs = watcherReclaimJitterMs;
+  }
+
+  getMode() {
+    return this.#mode;
+  }
+
+  getMcpClientCount() {
+    return this.#connections.size;
+  }
+
+  getWatcherCount() {
+    return this.#watcherSockets.size;
   }
 
   getBrowserInfo() {
@@ -251,8 +259,61 @@ export class NativeHostBridge {
           error: err instanceof Error ? err.message : String(err),
         });
       });
+      for (const ws of this.#watcherSockets.values()) {
+        writePipeJson(ws, {
+          type: 'watcher_owner_update',
+          hostPid: process.pid,
+          pipePath: this.#pipePath,
+          browser: this.#browserInfo,
+          ts: Date.now(),
+        });
+      }
     }
     return changed;
+  }
+
+  #startBrowserDetectionIfNeeded() {
+    if (
+      this.#closed ||
+      this.#mode !== 'owner' ||
+      this.#browserDetectionStarted ||
+      !this.#detectBrowser ||
+      (this.#browserInfo.name && this.#browserInfo.name !== 'Unknown')
+    ) {
+      return;
+    }
+    this.#browserDetectionStarted = true;
+    void (async () => {
+      try {
+        const first = await this.#detectBrowser();
+        if (this.#closed || this.#mode !== 'owner') {
+          return;
+        }
+        if (first && first.name && first.name !== 'Unknown') {
+          this.updateBrowserInfo(first);
+          return;
+        }
+        await new Promise((resolve) => {
+          this.#browserDetectRetryResolve = resolve;
+          this.#browserDetectRetryTimer = setTimeout(() => {
+            this.#browserDetectRetryTimer = null;
+            this.#browserDetectRetryResolve = null;
+            resolve();
+          }, this.#browserDetectRetryDelayMs);
+        });
+        if (this.#closed || this.#mode !== 'owner') {
+          return;
+        }
+        const retry = await this.#detectBrowser();
+        if (!this.#closed && this.#mode === 'owner' && retry && retry.name && retry.name !== 'Unknown') {
+          this.updateBrowserInfo(retry);
+        }
+      } catch (err) {
+        this.#log('WARN', 'Parent browser detection failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })();
   }
 
   #sendToExtension(obj) {
@@ -311,6 +372,31 @@ export class NativeHostBridge {
       return;
     }
 
+    // Standby watcher handshake: move socket out of MCP client tracking and never forward tool traffic.
+    if (msg.type === 'watcher_hello') {
+      if (this.#connections.delete(connId)) {
+        this.#watcherSockets.set(connId, socket);
+      }
+      this.#log('INFO', 'Standby watcher registered on pipe', {
+        connId,
+        watchers: this.#watcherSockets.size,
+        activeClients: this.#connections.size,
+      });
+      writePipeJson(socket, {
+        type: 'watcher_ack',
+        hostPid: process.pid,
+        pipePath: this.#pipePath,
+        browser: this.#browserInfo,
+        ts: Date.now(),
+      });
+      return;
+    }
+
+    if (this.#watcherSockets.has(connId)) {
+      // Watchers never send or receive tool traffic.
+      return;
+    }
+
     const origId = msg.id;
     if (origId === undefined || origId === null) {
       writePipeJson(socket, {
@@ -329,6 +415,7 @@ export class NativeHostBridge {
           hostPid: process.pid,
           pipePath: this.#pipePath,
           browser: this.#browserInfo,
+          activeMcpClients: this.#connections.size,
           devConfigEnabled: this.#allowDevConfig,
           ts: Date.now(),
         },
@@ -407,16 +494,21 @@ export class NativeHostBridge {
   }
 
   #cleanupConnection(connId) {
-    this.#connections.delete(connId);
+    const wasWatcher = this.#watcherSockets.delete(connId);
+    const wasClient = this.#connections.delete(connId);
     for (const [wireId, entry] of this.#pending.entries()) {
       if (entry.connId === connId) {
         this.#pending.delete(wireId);
       }
     }
+    return { wasWatcher, wasClient };
   }
 
-  async start() {
-    this.#log('INFO', 'Starting native host bridge', { pipePath: this.#pipePath });
+  #bindStdinOnce() {
+    if (this.#stdinBound) {
+      return;
+    }
+    this.#stdinBound = true;
 
     const nmDecoder = new NativeMessageDecoder({
       maxBytes: MAX_EXT_TO_HOST_BYTES,
@@ -445,11 +537,13 @@ export class NativeHostBridge {
       });
       void this.stop('stdin error');
     });
+  }
 
+  async #tryBindPipeServer(retryCount = LISTEN_RETRY_COUNT) {
     const server = net.createServer((socket) => {
       const connId = this.#nextConnId++;
       this.#connections.set(connId, socket);
-      this.#log('INFO', 'MCP client connected to pipe', {
+      this.#log('INFO', 'Pipe connection opened', {
         connId,
         activeClients: this.#connections.size,
       });
@@ -457,6 +551,9 @@ export class NativeHostBridge {
       const pipeDecoder = new NdjsonDecoder({
         onMessage: (msg) => this.#handlePipeMessage(connId, socket, msg),
         onError: (err) => {
+          if (this.#watcherSockets.has(connId)) {
+            return;
+          }
           this.#log('WARN', 'Pipe NDJSON decode error', {
             connId,
             error: err instanceof Error ? err.message : String(err),
@@ -477,18 +574,25 @@ export class NativeHostBridge {
         });
       });
       socket.on('close', () => {
-        this.#cleanupConnection(connId);
-        this.#log('INFO', 'MCP client disconnected from pipe', {
+        const { wasWatcher } = this.#cleanupConnection(connId);
+        this.#log('INFO', wasWatcher ? 'Standby watcher disconnected from pipe' : 'MCP client disconnected from pipe', {
           connId,
           activeClients: this.#connections.size,
+          watchers: this.#watcherSockets.size,
         });
       });
     });
 
-    this.#server = server;
-
     let lastErr = null;
-    for (let attempt = 1; attempt <= LISTEN_RETRY_COUNT; attempt++) {
+    for (let attempt = 1; attempt <= retryCount; attempt++) {
+      if (this.#closed) {
+        try {
+          server.close();
+        } catch {
+          // Ignore cleanup errors.
+        }
+        return { ok: false, error: new Error('Bridge closed before listen completed.') };
+      }
       try {
         await new Promise((resolve, reject) => {
           const onError = (err) => {
@@ -507,11 +611,7 @@ export class NativeHostBridge {
         break;
       } catch (err) {
         lastErr = err;
-        if (err && err.code === 'EADDRINUSE' && attempt < LISTEN_RETRY_COUNT) {
-          this.#log('WARN', 'Pipe path currently in use; retrying listen', {
-            attempt,
-            pipePath: this.#pipePath,
-          });
+        if (err && err.code === 'EADDRINUSE' && attempt < retryCount) {
           await new Promise((r) => setTimeout(r, LISTEN_RETRY_DELAY_MS));
           continue;
         }
@@ -520,27 +620,21 @@ export class NativeHostBridge {
     }
 
     if (lastErr) {
-      this.#log('ERROR', 'Failed to bind pipe; exiting host', {
-        code: lastErr.code ?? null,
-        error: lastErr instanceof Error ? lastErr.message : String(lastErr),
-        pipePath: this.#pipePath,
-        browser: this.#browserInfo,
-      });
-      if (lastErr.code === 'EADDRINUSE') {
-        const activeInfo = await probeExistingPipeHost(this.#pipePath);
-        await this.#sendToExtension({
-          type: 'host_conflict',
-          reason: 'pipe_in_use',
-          activeBrowser: activeInfo?.browser ?? { name: 'another browser', exe: '' },
-          activeHostPid: activeInfo?.hostPid ?? null,
-          currentBrowser: this.#browserInfo,
-          pipePath: this.#pipePath,
-          ts: Date.now(),
-        }).catch(() => {});
+      try {
+        server.close();
+      } catch {
+        // Ignore cleanup errors.
       }
-      await this.stop('listen failed');
       return { ok: false, error: lastErr };
     }
+
+    return { ok: true, server };
+  }
+
+  #activateOwnerServer(server) {
+    this.#mode = 'owner';
+    this.#lastConflictOwnerKey = null;
+    this.#server = server;
 
     server.on('error', (err) => {
       this.#log('ERROR', 'Pipe server runtime error', {
@@ -548,7 +642,7 @@ export class NativeHostBridge {
       });
     });
 
-    this.#log('INFO', 'Pipe server listening', {
+    this.#log('INFO', 'Pipe server listening (owner mode)', {
       pipePath: this.#pipePath,
       browser: this.#browserInfo,
       devConfigEnabled: this.#allowDevConfig,
@@ -567,7 +661,194 @@ export class NativeHostBridge {
       });
     });
 
-    return { ok: true };
+    // Only detect parent browser AFTER successfully acquiring the pipe (never in watcher mode).
+    this.#startBrowserDetectionIfNeeded();
+  }
+
+  async #notifyConflictToExtension(ownerInfo) {
+    if (this.#closed || this.#mode !== 'watcher') {
+      return;
+    }
+    const rawName = typeof ownerInfo?.browser?.name === 'string' ? ownerInfo.browser.name.trim() : '';
+    const activeBrowser = {
+      name: rawName && rawName !== 'Unknown' ? rawName : 'another browser',
+      exe: typeof ownerInfo?.browser?.exe === 'string' ? ownerInfo.browser.exe.trim() : '',
+    };
+    const activeHostPid = ownerInfo?.hostPid ?? null;
+    const ownerKey = `${String(activeHostPid)}:${activeBrowser.name}:${activeBrowser.exe}`;
+    if (this.#lastConflictOwnerKey === ownerKey) {
+      return;
+    }
+    this.#lastConflictOwnerKey = ownerKey;
+    await this.#sendToExtension({
+      type: 'host_conflict',
+      reason: 'pipe_in_use',
+      activeBrowser,
+      activeHostPid,
+      currentBrowser: this.#browserInfo,
+      pipePath: this.#pipePath,
+      ts: Date.now(),
+    }).catch(() => {});
+  }
+
+  #waitWatcherDelay(ms) {
+    if (ms <= 0 || this.#closed) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.#watcherRetryResolve = resolve;
+      this.#watcherRetryTimer = setTimeout(() => {
+        this.#watcherRetryTimer = null;
+        this.#watcherRetryResolve = null;
+        resolve();
+      }, ms);
+    });
+  }
+
+  #connectAsWatcherOnce() {
+    return new Promise((resolve) => {
+      if (this.#closed) {
+        resolve({ outcome: 'closed' });
+        return;
+      }
+
+      let closedSettled = false;
+      let ackTimer = null;
+
+      const clearAckTimer = () => {
+        if (ackTimer !== null) {
+          clearTimeout(ackTimer);
+          ackTimer = null;
+        }
+      };
+
+      const sock = net.createConnection(this.#pipePath);
+      this.#watcherClientSocket = sock;
+
+      const dec = new NdjsonDecoder({
+        onMessage: (msg) => {
+          if (!msg || typeof msg !== 'object') {
+            return;
+          }
+          if (msg.type === 'watcher_ack' || msg.type === 'watcher_owner_update') {
+            clearAckTimer();
+            void this.#notifyConflictToExtension(msg);
+          }
+        },
+        onError: () => {},
+      });
+
+      const finishClosed = (outcome, errorCode = null) => {
+        if (closedSettled) {
+          return;
+        }
+        closedSettled = true;
+        clearAckTimer();
+        if (this.#watcherClientSocket === sock) {
+          this.#watcherClientSocket = null;
+        }
+        resolve({ outcome, errorCode });
+      };
+
+      sock.on('connect', () => {
+        if (this.#closed) {
+          sock.destroy();
+          return;
+        }
+        writePipeJson(sock, { type: 'watcher_hello', pid: process.pid, ts: Date.now() });
+        ackTimer = setTimeout(() => {
+          ackTimer = null;
+          if (!closedSettled && !this.#closed && this.#mode === 'watcher') {
+            void this.#notifyConflictToExtension(null);
+          }
+        }, WATCHER_ACK_TIMEOUT_MS);
+      });
+
+      sock.on('data', (chunk) => dec.push(chunk));
+      sock.on('end', () => finishClosed('owner_ended'));
+      sock.on('error', (err) => {
+        const code = err?.code ?? null;
+        finishClosed(code === 'ENOENT' ? 'pipe_missing' : 'socket_error', code);
+      });
+      sock.on('close', () => finishClosed('owner_closed'));
+    });
+  }
+
+  #startWatcherLoop() {
+    if (this.#watcherLoopActive || this.#closed) {
+      return;
+    }
+    this.#watcherLoopActive = true;
+    this.#mode = 'watcher';
+    this.#log('INFO', 'Entering standby watcher mode on existing pipe', { pipePath: this.#pipePath });
+
+    void (async () => {
+      try {
+        while (!this.#closed && this.#mode === 'watcher') {
+          const watchRes = await this.#connectAsWatcherOnce();
+          if (this.#closed) {
+            return;
+          }
+
+          const jitter =
+            this.#watcherReclaimJitterMs > 0
+              ? Math.floor(Math.random() * this.#watcherReclaimJitterMs)
+              : 0;
+          const delayMs =
+            watchRes.outcome === 'socket_error'
+              ? WATCHER_ERROR_BACKOFF_MS
+              : this.#watcherReclaimBaseDelayMs + jitter;
+
+          await this.#waitWatcherDelay(delayMs);
+          if (this.#closed) {
+            return;
+          }
+
+          const claim = await this.#tryBindPipeServer(1);
+          if (claim.ok) {
+            this.#activateOwnerServer(claim.server);
+            return;
+          }
+          if (claim.error?.code !== 'EADDRINUSE') {
+            this.#log('ERROR', 'Watcher failed to reclaim pipe with unexpected error', {
+              code: claim.error?.code ?? null,
+              error: claim.error instanceof Error ? claim.error.message : String(claim.error),
+            });
+            await this.#waitWatcherDelay(WATCHER_ERROR_BACKOFF_MS);
+          }
+        }
+      } finally {
+        this.#watcherLoopActive = false;
+      }
+    })();
+  }
+
+  async start() {
+    this.#log('INFO', 'Starting native host bridge', { pipePath: this.#pipePath });
+    this.#bindStdinOnce();
+
+    const bindRes = await this.#tryBindPipeServer(LISTEN_RETRY_COUNT);
+    if (bindRes.ok) {
+      this.#activateOwnerServer(bindRes.server);
+      return { ok: true, mode: 'owner' };
+    }
+
+    const lastErr = bindRes.error;
+    if (lastErr && lastErr.code === 'EADDRINUSE') {
+      this.#log('INFO', 'Pipe already owned by another browser; staying resident as standby watcher', {
+        pipePath: this.#pipePath,
+      });
+      this.#startWatcherLoop();
+      return { ok: true, mode: 'watcher' };
+    }
+
+    this.#log('ERROR', 'Failed to bind pipe; exiting host', {
+      code: lastErr?.code ?? null,
+      error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+      pipePath: this.#pipePath,
+    });
+    await this.stop('listen failed');
+    return { ok: false, error: lastErr };
   }
 
   async stop(reason = '') {
@@ -575,7 +856,35 @@ export class NativeHostBridge {
       return;
     }
     this.#closed = true;
-    this.#log('INFO', 'Stopping native host bridge', { reason });
+    this.#log('INFO', 'Stopping native host bridge', { reason, mode: this.#mode });
+
+    if (this.#browserDetectRetryTimer !== null) {
+      clearTimeout(this.#browserDetectRetryTimer);
+      this.#browserDetectRetryTimer = null;
+    }
+    if (this.#browserDetectRetryResolve) {
+      const r = this.#browserDetectRetryResolve;
+      this.#browserDetectRetryResolve = null;
+      r();
+    }
+    if (this.#watcherRetryTimer !== null) {
+      clearTimeout(this.#watcherRetryTimer);
+      this.#watcherRetryTimer = null;
+    }
+    if (this.#watcherRetryResolve) {
+      const r = this.#watcherRetryResolve;
+      this.#watcherRetryResolve = null;
+      r();
+    }
+    if (this.#watcherClientSocket) {
+      const ws = this.#watcherClientSocket;
+      this.#watcherClientSocket = null;
+      try {
+        ws.destroy();
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
 
     for (const [wireId, entry] of this.#pending.entries()) {
       writePipeJson(entry.socket, {
@@ -595,6 +904,16 @@ export class NativeHostBridge {
       }
     }
     this.#connections.clear();
+
+    for (const socket of this.#watcherSockets.values()) {
+      try {
+        socket.end();
+        socket.destroy();
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+    this.#watcherSockets.clear();
 
     if (this.#server) {
       const srv = this.#server;
@@ -629,38 +948,18 @@ async function main() {
     });
   });
 
-  const detectPromise = detectParentBrowserInfo(process.pid);
-  const initialBrowserInfo = await Promise.race([
-    detectPromise,
-    new Promise((resolve) => setTimeout(() => resolve({ name: 'Unknown', exe: '' }), BROWSER_DETECT_INITIAL_WAIT_MS)),
-  ]);
-
   const bridge = new NativeHostBridge({
     stdin: process.stdin,
     stdout: process.stdout,
     pipePath,
     log,
-    browserInfo: initialBrowserInfo,
+    detectBrowser: () => detectParentBrowserInfo(process.pid),
     onShutdown: () => {
       process.exit(0);
     },
   });
 
-  const startRes = await bridge.start();
-  if (startRes?.ok && (!initialBrowserInfo || initialBrowserInfo.name === 'Unknown')) {
-    void (async () => {
-      const firstResult = await detectPromise;
-      if (firstResult && firstResult.name !== 'Unknown') {
-        bridge.updateBrowserInfo(firstResult);
-        return;
-      }
-      await new Promise((r) => setTimeout(r, BROWSER_DETECT_RETRY_DELAY_MS));
-      const retryResult = await detectParentBrowserInfo(process.pid);
-      if (retryResult && retryResult.name !== 'Unknown') {
-        bridge.updateBrowserInfo(retryResult);
-      }
-    })().catch(() => {});
-  }
+  await bridge.start();
 }
 
 const isMainModule =

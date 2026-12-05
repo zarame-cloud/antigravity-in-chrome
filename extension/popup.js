@@ -93,7 +93,11 @@ async function refreshDiagnostics() {
     lastPopupStatus = status;
     const browserName = status?.browser?.name && status.browser.name !== 'Unknown' ? status.browser.name : '';
     if (status?.hostConflict) {
-      const otherName = status.hostConflict.activeBrowser?.name || 'ほかのブラウザ';
+      const rawOther = status.hostConflict.activeBrowser?.name;
+      const otherName =
+        rawOther && rawOther !== 'Unknown' && rawOther !== 'another browser'
+          ? rawOther
+          : 'ほかのブラウザ';
       nmStatusEl.textContent = '競合中';
       nmStatusEl.className = 'badge warn';
       conflictDescEl.textContent = `${otherName} が既に接続中のため、このブラウザは待機しています。同時に接続できるのは 1 つのブラウザのみです。`;
@@ -290,5 +294,10 @@ chrome.tabs.onUpdated.addListener(() => void render());
 chrome.tabs.onRemoved.addListener(() => void render());
 chrome.tabGroups.onUpdated.addListener(() => void render());
 chrome.tabGroups.onRemoved.addListener(() => void render());
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === 'popupStatusChanged') {
+    void refreshDiagnostics();
+  }
+});
 
 void render();

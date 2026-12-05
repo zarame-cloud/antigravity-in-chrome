@@ -53,6 +53,12 @@ if (!config.mcpServers || typeof config.mcpServers !== 'object') config.mcpServe
 const current = config.mcpServers[args.name];
 
 if (args.action === 'add') {
+  const unchanged = current && current.command === args.node
+    && Array.isArray(current.args) && current.args.length === 1 && samePath(current.args[0], args.server);
+  if (unchanged) {
+    console.log(`configure-mcp: "${args.name}" in ${configPath} is already up to date.`);
+    process.exit(0);
+  }
   config.mcpServers[args.name] = {
     ...(current && typeof current === 'object' ? current : {}),
     command: args.node,
