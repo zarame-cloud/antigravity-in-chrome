@@ -1,0 +1,37 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="agyIconG4Ptr" x1="2" y1="2" x2="21" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EA4335"/>
+      <stop offset="33%" stop-color="#FBBC04"/>
+      <stop offset="66%" stop-color="#34A853"/>
+      <stop offset="100%" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="agyIconSpark" x1="72" y1="11" x2="118" y2="57" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="42%" stop-color="#4285F4"/>
+      <stop offset="76%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <filter id="agyIconBlurPtr" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="1.45"/>
+    </filter>
+    <filter id="agyIconBlurSoft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5.5"/>
+    </filter>
+  </defs>
+  <g transform="translate(15, 18) scale(3.65)">
+    <path d="M3.2 2.4L21.4 13.8C22.4 14.4 22.0 15.9 20.9 16.0L13.4 16.8L9.9 23.8C9.4 24.8 7.9 24.6 7.7 23.5L2.4 3.7C2.2 2.8 2.5 2.0 3.2 2.4Z"
+          fill="none" stroke="url(#agyIconG4Ptr)" stroke-width="5.2" stroke-linejoin="round"
+          filter="url(#agyIconBlurPtr)" opacity="0.90"/>
+    <path d="M3.2 2.4L21.4 13.8C22.4 14.4 22.0 15.9 20.9 16.0L13.4 16.8L9.9 23.8C9.4 24.8 7.9 24.6 7.7 23.5L2.4 3.7C2.2 2.8 2.5 2.0 3.2 2.4Z"
+          fill="none" stroke="url(#agyIconG4Ptr)" stroke-width="2.8" stroke-linejoin="round" opacity="0.96"/>
+    <path d="M3.2 2.4L21.4 13.8C22.4 14.4 22.0 15.9 20.9 16.0L13.4 16.8L9.9 23.8C9.4 24.8 7.9 24.6 7.7 23.5L2.4 3.7C2.2 2.8 2.5 2.0 3.2 2.4Z"
+          fill="#FFFFFF" stroke="#0F172A" stroke-width="1.55" stroke-linejoin="round"/>
+  </g>
+  <path d="M 95 11 C 98.22 30.78 98.22 30.78 118 34 C 98.22 37.22 98.22 37.22 95 57 C 91.78 37.22 91.78 37.22 72 34 C 91.78 30.78 91.78 30.78 95 11 Z"
+        fill="url(#agyIconSpark)" filter="url(#agyIconBlurSoft)" opacity="0.58"/>
+  <path d="M 95 11 C 98.22 30.78 98.22 30.78 118 34 C 98.22 37.22 98.22 37.22 95 57 C 91.78 37.22 91.78 37.22 72 34 C 91.78 30.78 91.78 30.78 95 11 Z"
+        fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M 95 11 C 98.22 30.78 98.22 30.78 118 34 C 98.22 37.22 98.22 37.22 95 57 C 91.78 37.22 91.78 37.22 72 34 C 91.78 30.78 91.78 30.78 95 11 Z"
+        fill="url(#agyIconSpark)"/>
+</svg>

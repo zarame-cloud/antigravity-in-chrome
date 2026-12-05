@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Antigravity in Chrome",
+  "version": "1.0.0",
+  "description": "Guarded tab-group browser automation for Google Antigravity via Native Messaging and chrome.debugger.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwBMmvgii6UqZ6lumsDkSykJQnfsB86vtrNzj35qyKdwY2sJdaJ1RwiLrJM4FEHD6WB29loa80mqbIBJb1th7jFKzHtoQRCkmaltSOw23Mrlfif5Tr7cUi8m5BIr3BccBhKX4PbPXiBpNmGLqyqwM8Wgnvd6EpmnvD4b8PaOQtmMWBI7ahUpoBf2f9P9BXyTAAQ2WsabW3PkHVznuPGsMPwc7t0FPuCiZFpe6dAwlJWb3gPgox4oFDOTbVmfpSg2pjwOmMxN93j/4LD6+4QmxDgmyVP9+0Z4045A8xMCijC4Kl5i30G8EwDiv5HJ04rrDzuUv4hbahEfo6H4W4TzRuQIDAQAB",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "storage",
+    "debugger",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Antigravity in Chrome",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  }
+}

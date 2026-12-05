@@ -1,0 +1,485 @@
+/* ==========================================================================
+   Agy in Chrome - Overlay Stylesheet (Zero-dependency, Shadow DOM ready)
+   Design system: Google AI-Era Visual Identity + Luminous Veil
+   ========================================================================== */
+
+:host {
+  all: initial;
+}
+
+.agy-overlay-root {
+  --agy-fade-ms: 150ms;
+  --agy-veil-opacity: 0.34;
+  --agy-veil-depth: 39px;
+  --agy-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+  overflow: hidden;
+  font-family: var(--agy-font-family);
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+
+.agy-overlay-root *,
+.agy-overlay-root *::before,
+.agy-overlay-root *::after {
+  box-sizing: border-box;
+}
+
+/* When embedded inside a bounded container (e.g. preview stage) instead of viewport */
+.agy-overlay-root.is-contained {
+  position: absolute;
+  z-index: 40;
+}
+
+@keyframes agySpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes agyBreath {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+
+@keyframes agyBorderFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes agyRippleOut {
+  0% { transform: translate(-50%, -50%) scale(0.24); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
+}
+
+@keyframes agyRippleSoft {
+  0% { transform: translate(-50%, -50%) scale(0.32); opacity: 0.7; }
+  100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+}
+
+@keyframes agyDropSpark {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+  60% { transform: translate(-50%, -50%) scale(1.25); opacity: 0.7; }
+  100% { transform: translate(-50%, -50%) scale(1.7); opacity: 0; }
+}
+
+/* --------------------------------------------------------------------------
+   1. Luminous Veil Frame + Top Center Banner (150ms Fade)
+   -------------------------------------------------------------------------- */
+.agy-viewport-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity var(--agy-fade-ms) ease;
+}
+
+.agy-viewport-frame.is-hidden {
+  opacity: 0;
+}
+
+/* Outer opacity container separated from breathing animation to avoid cascade override */
+.agy-veil-edges {
+  position: absolute;
+  inset: 0;
+  opacity: var(--agy-veil-opacity);
+  pointer-events: none;
+}
+
+.agy-veil-breath {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.agy-viewport-frame.agy-frame-animated .agy-veil-breath {
+  animation: agyBreath 4.2s ease-in-out infinite;
+}
+
+/*
+  4 mitered soft edges (zero corner overlap, seamless 4-color continuity):
+  TL: #EA4335 (Red) -> TR: #FBBC04 (Yellow) -> BR: #34A853 (Green) -> BL: #4285F4 (Blue)
+*/
+.agy-edge {
+  position: absolute;
+  pointer-events: none;
+}
+
+.agy-edge-top {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--agy-veil-depth);
+  background: linear-gradient(90deg, #EA4335 0%, #FBBC04 100%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--agy-veil-depth)) 100%, var(--agy-veil-depth) 100%);
+}
+
+.agy-edge-right {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--agy-veil-depth);
+  background: linear-gradient(180deg, #FBBC04 0%, #34A853 100%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  clip-path: polygon(0 var(--agy-veil-depth), 100% 0, 100% 100%, 0 calc(100% - var(--agy-veil-depth)));
+}
+
+.agy-edge-bottom {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: var(--agy-veil-depth);
+  background: linear-gradient(270deg, #34A853 0%, #4285F4 100%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  clip-path: polygon(var(--agy-veil-depth) 0, calc(100% - var(--agy-veil-depth)) 0, 100% 100%, 0 100%);
+}
+
+.agy-edge-left {
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--agy-veil-depth);
+  background: linear-gradient(0deg, #4285F4 0%, #EA4335 100%);
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.48) 28%, rgba(0, 0, 0, 0.14) 62%, rgba(0, 0, 0, 0) 100%);
+  clip-path: polygon(0 0, 100% var(--agy-veil-depth), 100% calc(100% - var(--agy-veil-depth)), 0 100%);
+}
+
+/* Subtle 1px translucent perimeter rim */
+.agy-edge-rim {
+  position: absolute;
+  inset: 0;
+  border-top: 1px solid rgba(251, 188, 4, 0.28);
+  border-right: 1px solid rgba(52, 168, 83, 0.28);
+  border-bottom: 1px solid rgba(66, 133, 244, 0.28);
+  border-left: 1px solid rgba(234, 67, 53, 0.28);
+  pointer-events: none;
+}
+
+/* Light-background adaptation: deeper Google 4-color tones + multiply blend
+   (preserves 45-degree mitered clip-path and single exponential mask-image feather) */
+.agy-overlay-root.is-light-page .agy-veil-edges {
+  mix-blend-mode: multiply;
+}
+
+.agy-overlay-root.is-light-page .agy-edge-top {
+  background: linear-gradient(90deg, #D93025 0%, #F29900 100%);
+}
+
+.agy-overlay-root.is-light-page .agy-edge-right {
+  background: linear-gradient(180deg, #F29900 0%, #1E8E3E 100%);
+}
+
+.agy-overlay-root.is-light-page .agy-edge-bottom {
+  background: linear-gradient(270deg, #1E8E3E 0%, #1A73E8 100%);
+}
+
+.agy-overlay-root.is-light-page .agy-edge-left {
+  background: linear-gradient(0deg, #1A73E8 0%, #D93025 100%);
+}
+
+.agy-overlay-root.is-light-page .agy-edge-rim {
+  border-top-color: rgba(242, 153, 0, 0.50);
+  border-right-color: rgba(30, 142, 62, 0.50);
+  border-bottom-color: rgba(26, 115, 232, 0.50);
+  border-left-color: rgba(217, 48, 37, 0.50);
+}
+
+/* Top-Center Banner ("Antigravityがここで作業しています") */
+.agy-banner-anchor {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 12;
+  display: flex;
+  justify-content: center;
+}
+
+.agy-banner-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9.1px;
+  padding: 7.8px 19.5px 9.1px 15.6px;
+  font-size: 15.6px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #FFFFFF;
+  border-radius: 0 0 17px 17px;
+  background:
+    linear-gradient(180deg, rgba(19, 23, 34, 0.92) 0%, rgba(15, 19, 28, 0.90) 100%) padding-box,
+    linear-gradient(95deg, rgba(234, 67, 53, 0.85) 0%, rgba(251, 188, 4, 0.85) 30%, rgba(52, 168, 83, 0.85) 62%, rgba(66, 133, 244, 0.90) 100%) border-box;
+  border: 2px solid transparent;
+  border-top-width: 0;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(10px);
+}
+
+.agy-banner-halo {
+  position: absolute;
+  inset: 0 -5px -5px -5px;
+  border-radius: 0 0 21px 21px;
+  background: linear-gradient(95deg, #EA4335 0%, #FBBC04 33%, #34A853 66%, #4285F4 100%);
+  background-size: 200% 200%;
+  filter: blur(9px);
+  opacity: 0.36;
+  z-index: -1;
+}
+
+.agy-viewport-frame.agy-frame-animated .agy-banner-halo {
+  animation: agyBorderFlow 6s ease infinite;
+}
+
+/* Stop button inside top-center banner (ONLY clickable area in the entire overlay) */
+.agy-stop-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 5px;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #262B36;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: opacity 120ms ease, background-color 140ms ease, border-color 140ms ease, transform 140ms ease, filter 120ms ease;
+}
+
+.agy-stop-btn:hover:not(.is-input-locked) {
+  background: #3B4354;
+  border-color: rgba(255, 255, 255, 0.45);
+  transform: scale(1.08);
+}
+
+.agy-stop-btn:active:not(.is-input-locked) {
+  transform: scale(0.95);
+}
+
+.agy-stop-icon {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  border-radius: 2px;
+  background: #FFFFFF;
+  pointer-events: none;
+}
+
+.agy-stop-btn.is-input-locked,
+.agy-stop-btn.is-input-locked:hover,
+.agy-stop-btn.is-input-locked:active {
+  pointer-events: none !important;
+  opacity: 0.36;
+  background: #4B5563;
+  border-color: rgba(255, 255, 255, 0.14);
+  filter: grayscale(1);
+  transform: none;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------------
+   2. Drag Overlay Layer (Plan A Box + Straight Line + Ghost Layer)
+   -------------------------------------------------------------------------- */
+.agy-drag-svg-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 22;
+}
+
+.agy-ghost-box-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.agy-drag-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 21;
+  border-radius: 10px;
+  will-change: transform, opacity, filter;
+}
+
+.agy-drag-box-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 14px;
+  background: linear-gradient(125deg, rgba(234, 67, 53, 0.48), rgba(251, 188, 4, 0.46), rgba(52, 168, 83, 0.48), rgba(66, 133, 244, 0.52));
+  background-size: 220% 220%;
+  animation: agyBorderFlow 3s ease infinite;
+  filter: blur(9px);
+  opacity: 0.62;
+}
+
+.agy-drag-box-inner {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: rgba(66, 133, 244, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.62);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.20);
+}
+
+/* --------------------------------------------------------------------------
+   3. Click Ripples
+   -------------------------------------------------------------------------- */
+.agy-ripple-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.agy-ripple {
+  position: absolute;
+  pointer-events: none;
+}
+
+.agy-ripple-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  padding: 2.2px;
+  background: conic-gradient(from 0deg, #4285F4, #34A853, #FBBC04, #EA4335, #8B5CF6, #4285F4);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: agyRippleOut 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.agy-ripple-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(66, 133, 244, 0.42) 0%, rgba(234, 67, 53, 0.24) 45%, rgba(52, 168, 83, 0.16) 72%, transparent 100%);
+  filter: blur(5px);
+  animation: agyRippleSoft 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.agy-drop-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(66, 133, 244, 0.65) 45%, rgba(52, 168, 83, 0.2) 75%, transparent 100%);
+  filter: blur(2px);
+  animation: agyDropSpark 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* --------------------------------------------------------------------------
+   4. Cursor + Tight Outward Edge Gradient + Horizontal Fade Pill (150ms)
+   -------------------------------------------------------------------------- */
+.agy-cursor-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 40;
+  will-change: transform, opacity;
+  opacity: 1;
+  transition: opacity var(--agy-fade-ms) ease;
+}
+
+.agy-cursor-root.is-hidden {
+  opacity: 0;
+}
+
+.agy-pointer-wrap {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 95ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Press straight down without tilting */
+.agy-cursor-root.is-pressing .agy-pointer-wrap {
+  transform: scale(0.88);
+}
+
+.agy-cursor-root.is-dragging .agy-pointer-wrap {
+  transform: scale(0.93);
+}
+
+/* Status Pill: decoupled from pointer transform -> NEVER tilts; 150ms fade */
+.agy-status-pill {
+  position: absolute;
+  left: 17px;
+  top: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: #FFFFFF;
+  background:
+    linear-gradient(180deg, rgba(17, 22, 34, 0.90), rgba(15, 20, 30, 0.88)) padding-box,
+    linear-gradient(95deg, #EA4335, #FBBC04, #34A853, #4285F4) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(2px) scale(0.97);
+  transition: opacity var(--agy-fade-ms) ease, transform var(--agy-fade-ms) ease;
+  pointer-events: none;
+}
+
+.agy-status-pill.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.agy-status-pill-halo {
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: linear-gradient(95deg, #EA4335, #FBBC04, #34A853, #4285F4);
+  filter: blur(6px);
+  opacity: 0.38;
+  z-index: -1;
+}
+
+.agy-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: conic-gradient(#EA4335, #FBBC04, #34A853, #4285F4, #EA4335);
+  animation: agySpin 2.6s linear infinite;
+  flex-shrink: 0;
+}

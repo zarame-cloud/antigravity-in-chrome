@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>Antigravity in Chrome</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #06b6d4;
+      --accent-hover: #22d3ee;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 12px;
+      width: 360px;
+      font-family: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      background: #334155;
+      color: var(--text);
+    }
+    .badge.ok {
+      background: #14532d;
+      color: #86efac;
+    }
+    .badge.warn {
+      background: #7f1d1d;
+      color: #fca5a5;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .active-title {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 2px;
+    }
+    .active-url {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 8px;
+    }
+    .card.stop-banner {
+      background: #450a0a;
+      border-color: #ef4444;
+      display: none;
+    }
+    .card.stop-banner.visible {
+      display: block;
+    }
+    .card.conflict-banner {
+      background: #422006;
+      border-color: #f59e0b;
+      display: none;
+    }
+    .card.conflict-banner.visible {
+      display: block;
+    }
+    .alert-title {
+      font-weight: 700;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .alert-desc {
+      font-size: 11px;
+      color: #fde68a;
+      margin-bottom: 8px;
+    }
+    .stop-banner .alert-desc {
+      color: #fecaca;
+    }
+    .btn.resume {
+      background: #22c55e;
+      color: #052e16;
+    }
+    .btn.resume:hover:not(:disabled) {
+      background: #4ade80;
+    }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #082f49;
+      background: var(--accent);
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    .btn.remove {
+      background: #334155;
+      color: var(--text);
+    }
+    .btn.remove:hover:not(:disabled) {
+      background: #475569;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .btn-sm {
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn-sm:hover {
+      border-color: var(--accent);
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .item-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .item-title {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-url {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-remove {
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .item-remove:hover {
+      border-color: var(--danger);
+      color: #fca5a5;
+    }
+    .empty {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 4px 0;
+    }
+    .diag-box {
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 6px;
+      max-height: 120px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #cbd5e1;
+      display: none;
+      margin-top: 6px;
+    }
+    .diag-box.open {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span class="dot"></span>
+      <span>Antigravity in Chrome</span>
+    </div>
+    <span id="visible-count" class="section-label">0件</span>
+  </header>
+
+  <section id="stop-banner" class="card stop-banner">
+    <div class="alert-title">AI の操作を停止しています</div>
+    <div class="alert-desc">ブラウザの停止ボタンが押されたため、AI からのツール呼び出しを全て拒否しています。再開するときは下のボタンを押してください。</div>
+    <button id="resume-btn" class="btn resume" type="button">再開</button>
+  </section>
+
+  <section id="conflict-banner" class="card conflict-banner">
+    <div class="alert-title">ほかのブラウザが既に接続中です</div>
+    <div id="conflict-desc" class="alert-desc" style="margin-bottom: 0;">同時に接続できるのは 1 つのブラウザのみです。</div>
+  </section>
+
+  <div class="status-row">
+    <div>
+      <span>ホスト: </span>
+      <span id="nm-status" class="badge">確認中</span>
+    </div>
+    <div>
+      <span>接続タブ: </span>
+      <span id="attached-count" class="badge">0</span>
+    </div>
+    <button id="end-session-btn" class="btn-sm" type="button">切断</button>
+  </div>
+
+  <section class="card">
+    <div class="section-label">現在のタブ</div>
+    <div id="active-title" class="active-title">読込中...</div>
+    <div id="active-url" class="active-url"></div>
+    <button id="toggle-active-btn" class="btn" type="button" disabled>タブをAgyグループ化</button>
+    <div id="active-hint" class="hint"></div>
+  </section>
+
+  <section class="card">
+    <div class="section-label">AI から見えているタブ</div>
+    <div id="visible-list" class="list"></div>
+  </section>
+
+  <section class="card">
+    <div class="section-header">
+      <span class="section-label">診断ログ (最新100件)</span>
+      <div class="btn-row" style="margin-top: 0;">
+        <button id="toggle-diag-btn" class="btn-sm" type="button">表示</button>
+        <button id="copy-diag-btn" class="btn-sm" type="button">コピー</button>
+        <button id="clear-diag-btn" class="btn-sm" type="button">消去</button>
+      </div>
+    </div>
+    <div id="diag-status" class="hint" style="margin-top: 0;"></div>
+    <pre id="diag-box" class="diag-box"></pre>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
