@@ -25,8 +25,28 @@ export const USER_STOP_MESSAGE =
   'The user pressed Stop in the browser. Do not retry, and do not continue this task by other means ' +
   '(for example the built-in browser). Ask the user whether and how to continue. ' +
   "Only the user can resume, from the extension's popup.";
-const RECONNECT_BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 20_000];
-const CONFLICT_RECONNECT_MS = 15_000;
+const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 4_000, 4_000];
+const CONFLICT_RECONNECT_MS = 4_000;
+
+function detectBrowserFallbackFromNavigator() {
+  try {
+    const nav = globalThis.navigator;
+    if (!nav) {
+      return { name: 'Unknown', exe: '' };
+    }
+    const brands = Array.isArray(nav.userAgentData?.brands) ? nav.userAgentData.brands : [];
+    if (brands.some((b) => typeof b?.brand === 'string' && /Microsoft Edge/i.test(b.brand))) {
+      return { name: 'Edge', exe: 'msedge.exe' };
+    }
+    const ua = typeof nav.userAgent === 'string' ? nav.userAgent : '';
+    if (/\bEdg\//.test(ua)) {
+      return { name: 'Edge', exe: 'msedge.exe' };
+    }
+  } catch {
+    // Ignore navigator inspection errors.
+  }
+  return { name: 'Unknown', exe: '' };
+}
 
 export function formatExternallyClosedMessage(tabId) {
   return (
@@ -72,6 +92,7 @@ export function createServiceWorkerRuntime(options = {}) {
   const diagnostics = options.diagnostics ?? createDiagnosticsStore(getChrome);
   const windowDetachGraceMs = options.windowDetachGraceMs ?? WINDOW_DETACH_OWNERSHIP_GRACE_MS;
   const preDetachUngroupWindowMs = options.preDetachUngroupWindowMs ?? PRE_DETACH_UNGROUP_WINDOW_MS;
+  const conflictReconnectMs = options.conflictReconnectMs ?? CONFLICT_RECONNECT_MS;
 
   let aiTabIds = new Set();
   let managedGroupIds = new Set();
@@ -105,10 +126,13 @@ export function createServiceWorkerRuntime(options = {}) {
   const pendingExternalCloseNotices = [];
   const inFlightTabCloseWaiters = new Map();
 
-  let connectedBrowser = { name: 'Unknown', exe: '' };
+  let connectedBrowser = detectBrowserFallbackFromNavigator();
   let hostConflict = null;
 
   let nativePort = null;
+  let nativeConnectInFlight = false;
+  let nativeConnectGeneration = 0;
+  const intentionalDisconnectPorts = new WeakSet();
   let reconnectTimer = null;
   let reconnectAttempt = 0;
   let keepAliveTimer = null;
@@ -1559,16 +1583,29 @@ export function createServiceWorkerRuntime(options = {}) {
       reconnectAttempt = 0;
       hostConflict = null;
       if (msg.browser && typeof msg.browser === 'object') {
-        connectedBrowser = {
-          name: typeof msg.browser.name === 'string' && msg.browser.name ? msg.browser.name : 'Unknown',
-          exe: typeof msg.browser.exe === 'string' ? msg.browser.exe : '',
-        };
+        const incomingName = typeof msg.browser.name === 'string' ? msg.browser.name.trim() : '';
+        const incomingExe = typeof msg.browser.exe === 'string' ? msg.browser.exe.trim() : '';
+        if (incomingName && incomingName !== 'Unknown') {
+          connectedBrowser = { name: incomingName, exe: incomingExe };
+        }
       }
       diagnostics.record('nm_host_ready', {
         pid: msg.pid ?? null,
         pipePath: msg.pipePath ?? null,
         browser: connectedBrowser,
       });
+      return;
+    }
+
+    if (msg.type === 'host_browser_info') {
+      if (msg.browser && typeof msg.browser === 'object') {
+        const incomingName = typeof msg.browser.name === 'string' ? msg.browser.name.trim() : '';
+        const incomingExe = typeof msg.browser.exe === 'string' ? msg.browser.exe.trim() : '';
+        if (incomingName && incomingName !== 'Unknown') {
+          connectedBrowser = { name: incomingName, exe: incomingExe };
+          diagnostics.record('nm_host_browser_detected', { browser: connectedBrowser });
+        }
+      }
       return;
     }
 
@@ -1689,23 +1726,46 @@ export function createServiceWorkerRuntime(options = {}) {
     }
   }
 
+  function disconnectNativeHost(reason = 'no_normal_windows') {
+    nativeConnectGeneration += 1;
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    hostConflict = null;
+    reconnectAttempt = 0;
+    const port = nativePort;
+    nativePort = null;
+    if (!port) {
+      return false;
+    }
+    intentionalDisconnectPorts.add(port);
+    try {
+      port.disconnect();
+    } catch {
+      // Ignore disconnect errors.
+    }
+    diagnostics.record('nm_disconnected_local', { reason });
+    return true;
+  }
+
   function scheduleNativeReconnect() {
-    if (disposed || reconnectTimer !== null) {
+    if (disposed || reconnectTimer !== null || nativePort !== null) {
       return;
     }
     const delayMs = hostConflict
-      ? CONFLICT_RECONNECT_MS
+      ? conflictReconnectMs
       : RECONNECT_BACKOFF_MS[Math.min(reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
     reconnectAttempt += 1;
     diagnostics.record('nm_reconnect_scheduled', { delayMs, attempt: reconnectAttempt });
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      ensureNativeConnected('reconnect_timer');
+      void ensureNativeConnected('reconnect_timer');
     }, delayMs);
   }
 
-  function ensureNativeConnected(trigger = 'startup') {
-    if (disposed || nativePort !== null) {
+  async function ensureNativeConnected(trigger = 'startup') {
+    if (disposed || nativePort !== null || nativeConnectInFlight) {
       return;
     }
     if (reconnectTimer !== null) {
@@ -1713,7 +1773,18 @@ export function createServiceWorkerRuntime(options = {}) {
       reconnectTimer = null;
     }
 
+    nativeConnectInFlight = true;
+    const myGen = nativeConnectGeneration;
     try {
+      const normalWinIds = await getNormalWindowIdSet();
+      if (disposed || nativePort !== null || myGen !== nativeConnectGeneration) {
+        return;
+      }
+      if (normalWinIds.size === 0) {
+        diagnostics.record('nm_skipped_no_window', { trigger });
+        return;
+      }
+
       const port = chromeApi.runtime.connectNative(NATIVE_HOST_NAME);
       nativePort = port;
       diagnostics.record('nm_connected', { trigger, hostName: NATIVE_HOST_NAME });
@@ -1723,12 +1794,20 @@ export function createServiceWorkerRuntime(options = {}) {
       });
 
       port.onDisconnect.addListener(() => {
+        const wasIntentional = intentionalDisconnectPorts.delete(port);
         const lastErr = chromeApi.runtime?.lastError?.message || 'port closed';
         if (nativePort === port) {
           nativePort = null;
         }
+        if (wasIntentional || disposed) {
+          return;
+        }
         diagnostics.record('nm_disconnected', { reason: lastErr });
-        scheduleNativeReconnect();
+        void getNormalWindowIdSet().then((ids) => {
+          if (!disposed && nativePort === null && ids.size > 0) {
+            scheduleNativeReconnect();
+          }
+        });
       });
 
       port.postMessage({ type: 'host_hello', version: EXTENSION_VERSION, ts: Date.now() });
@@ -1738,7 +1817,12 @@ export function createServiceWorkerRuntime(options = {}) {
         trigger,
         error: err instanceof Error ? err.message : String(err),
       });
-      scheduleNativeReconnect();
+      const ids = await getNormalWindowIdSet();
+      if (!disposed && ids.size > 0) {
+        scheduleNativeReconnect();
+      }
+    } finally {
+      nativeConnectInFlight = false;
     }
   }
 
@@ -1793,7 +1877,7 @@ export function createServiceWorkerRuntime(options = {}) {
 
     chromeApi.runtime.onStartup.addListener(() => {
       allNormalWindowsClosed = false;
-      ensureNativeConnected('onStartup');
+      void ensureNativeConnected('onStartup');
       scheduleStartupUngroup();
     });
 
@@ -1878,6 +1962,7 @@ export function createServiceWorkerRuntime(options = {}) {
           activeAiOps.clear();
           changed = true;
           await cdp.detachAll('all_normal_windows_closed');
+          disconnectNativeHost('all_normal_windows_closed');
         }
         if (changed) {
           await persistState();
@@ -1907,6 +1992,10 @@ export function createServiceWorkerRuntime(options = {}) {
       }
       void (async () => {
         await ensureStateLoaded();
+        if (nativePort === null) {
+          reconnectAttempt = 0;
+          void ensureNativeConnected('normal_window_created');
+        }
         if (!allNormalWindowsClosed) {
           return;
         }
@@ -2249,7 +2338,7 @@ export function createServiceWorkerRuntime(options = {}) {
 
   function start() {
     registerListeners();
-    ensureNativeConnected('sw_boot');
+    void ensureNativeConnected('sw_boot');
   }
 
   function dispose() {

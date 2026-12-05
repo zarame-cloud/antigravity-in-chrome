@@ -1032,8 +1032,8 @@ export function createCoreTools({ cdp, groupManager, diagnostics, overlay = null
                 type: 'text',
                 text:
                   `${err.message} ` +
-                  'Next step: If the Chrome window is completely covered by other windows, capture can time out. ' +
-                  'Move Chrome to a visible position or use take_snapshot for text/DOM inspection.',
+                  'Next step: Screenshot capture cannot complete while the browser window is covered by other windows or the display is off/locked. ' +
+                  'Move the browser window to a visible position on an active display, or use take_snapshot for text/DOM inspection.',
               },
             ],
           };

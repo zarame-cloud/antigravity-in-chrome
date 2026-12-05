@@ -159,6 +159,12 @@ ${controllerJsText}
     }, { once: true });
   }
 
+  window.addEventListener('pageshow', (ev) => {
+    if (!destroyed && ev && ev.persisted) {
+      lastBeat = Date.now();
+    }
+  });
+
   watchdogTimer = setInterval(() => {
     if (destroyed || screenshotHidden) return;
     if (Date.now() - lastBeat > WATCHDOG_MS) {
@@ -630,7 +636,7 @@ export class OverlayManager {
     st.screenshotHidden = true;
     try {
       await this.#evalApi(tabId, 'globalThis.__agyOverlayApi?.setScreenshotHidden?.(true)', {
-        timeoutMs: 1_500,
+        timeoutMs: 800,
       });
       // For visible tabs, let one frame commit with a tight 50ms ceiling (never re-inject on timeout).
       // For background/occluded tabs, avoid page-side rAF/setTimeout throttling entirely.

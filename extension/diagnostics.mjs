@@ -4,7 +4,7 @@ export const MAX_DIAG_ENTRIES = 500;
 
 export const DEFAULT_IDLE_DETACH_MS = 300_000;
 export const DEFAULT_SEND_COMMAND_TIMEOUT_MS = 15_000;
-export const DEFAULT_SCREENSHOT_TIMEOUT_MS = 30_000;
+export const DEFAULT_SCREENSHOT_TIMEOUT_MS = 8_000;
 
 const ALLOWED_DETAIL_KEYS = new Set([
   'tabId',

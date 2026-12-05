@@ -18,6 +18,9 @@ const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const LISTEN_RETRY_COUNT = 3;
 const LISTEN_RETRY_DELAY_MS = 250;
 const CONFLICT_PROBE_TIMEOUT_MS = 1_000;
+const BROWSER_DETECT_TIMEOUT_MS = 8_000;
+const BROWSER_DETECT_INITIAL_WAIT_MS = 1_500;
+const BROWSER_DETECT_RETRY_DELAY_MS = 2_000;
 
 const KNOWN_BROWSERS = new Map([
   ['chrome.exe', 'Chrome'],
@@ -43,7 +46,7 @@ export function mapBrowserExeToInfo(exeName) {
   return { name: clean.replace(/\.exe$/i, ''), exe: clean };
 }
 
-export async function detectParentBrowserInfo(pid = process.pid) {
+export async function detectParentBrowserInfo(pid = process.pid, { timeoutMs = BROWSER_DETECT_TIMEOUT_MS } = {}) {
   if (process.platform !== 'win32') {
     return { name: 'Unknown', exe: '' };
   }
@@ -68,7 +71,7 @@ export async function detectParentBrowserInfo(pid = process.pid) {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', psScript],
-      { timeout: 2_500, windowsHide: true },
+      { timeout: timeoutMs, windowsHide: true },
       (err, stdout) => {
         if (err || typeof stdout !== 'string') {
           resolve({ name: 'Unknown', exe: '' });
@@ -201,6 +204,7 @@ export class NativeHostBridge {
   #pending = new Map();
   #nextConnId = 1;
   #stdoutWriteQueue = Promise.resolve();
+  #readySent = false;
   #closed = false;
   #onShutdown;
 
@@ -219,6 +223,36 @@ export class NativeHostBridge {
             exe: typeof browserInfo.exe === 'string' ? browserInfo.exe : '',
           }
         : { name: 'Unknown', exe: '' };
+  }
+
+  getBrowserInfo() {
+    return { ...this.#browserInfo };
+  }
+
+  updateBrowserInfo(info) {
+    if (!info || typeof info !== 'object') {
+      return false;
+    }
+    const name = typeof info.name === 'string' ? info.name.trim() : '';
+    const exe = typeof info.exe === 'string' ? info.exe.trim() : '';
+    if (!name || name === 'Unknown') {
+      return false;
+    }
+    const changed = this.#browserInfo.name !== name || this.#browserInfo.exe !== exe;
+    this.#browserInfo = { name, exe };
+    if (changed && this.#readySent && !this.#closed) {
+      this.#log('INFO', 'Updated detected browser info', { browser: this.#browserInfo });
+      this.#sendToExtension({
+        type: 'host_browser_info',
+        browser: this.#browserInfo,
+        ts: Date.now(),
+      }).catch((err) => {
+        this.#log('WARN', 'Failed to send host_browser_info notification', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
+    return changed;
   }
 
   #sendToExtension(obj) {
@@ -519,6 +553,7 @@ export class NativeHostBridge {
       browser: this.#browserInfo,
       devConfigEnabled: this.#allowDevConfig,
     });
+    this.#readySent = true;
     this.#sendToExtension({
       type: 'host_ready',
       pid: process.pid,
@@ -594,19 +629,38 @@ async function main() {
     });
   });
 
-  const browserInfo = await detectParentBrowserInfo(process.pid);
+  const detectPromise = detectParentBrowserInfo(process.pid);
+  const initialBrowserInfo = await Promise.race([
+    detectPromise,
+    new Promise((resolve) => setTimeout(() => resolve({ name: 'Unknown', exe: '' }), BROWSER_DETECT_INITIAL_WAIT_MS)),
+  ]);
+
   const bridge = new NativeHostBridge({
     stdin: process.stdin,
     stdout: process.stdout,
     pipePath,
     log,
-    browserInfo,
+    browserInfo: initialBrowserInfo,
     onShutdown: () => {
       process.exit(0);
     },
   });
 
-  await bridge.start();
+  const startRes = await bridge.start();
+  if (startRes?.ok && (!initialBrowserInfo || initialBrowserInfo.name === 'Unknown')) {
+    void (async () => {
+      const firstResult = await detectPromise;
+      if (firstResult && firstResult.name !== 'Unknown') {
+        bridge.updateBrowserInfo(firstResult);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, BROWSER_DETECT_RETRY_DELAY_MS));
+      const retryResult = await detectParentBrowserInfo(process.pid);
+      if (retryResult && retryResult.name !== 'Unknown') {
+        bridge.updateBrowserInfo(retryResult);
+      }
+    })().catch(() => {});
+  }
 }
 
 const isMainModule =
