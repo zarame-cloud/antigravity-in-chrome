@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/800fa44b-d6ea-4229-9639-b533f3335997
+
 <p align="center"><img src="assets/icon.svg" width="96" height="96" alt=""></p>
 
 <h1 align="center">Antigravity in Chrome</h1>
