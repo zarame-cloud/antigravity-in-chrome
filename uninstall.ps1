@@ -1,8 +1,9 @@
 <#
   Antigravity in Chrome - uninstaller (current user)
 
-  Removes the Native Messaging registration and the "agy-chrome" entry in Antigravity's
-  mcp_config.json, but only when they point to this folder (use -Force to remove anyway).
+  Removes the Native Messaging registration, the "agy-chrome" entry in Antigravity's
+  mcp_config.json and the Antigravity plugin, but only when they belong to this copy
+  (use -Force to remove anyway).
   Remove the extension itself from chrome://extensions afterwards.
 #>
 [CmdletBinding()]
@@ -42,6 +43,18 @@ foreach ($file in @($manifestPath, (Join-Path $installDir 'host-launcher.bat')))
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
 }
 
+$pluginTarget = Join-Path $env:USERPROFILE '.gemini\config\plugins\antigravity-in-chrome'
+$pluginManifest = Join-Path $pluginTarget 'plugin.json'
+if (Test-Path -LiteralPath $pluginManifest) {
+    $isOurs = (Get-Content -LiteralPath $pluginManifest -Raw) -match 'zarame-cloud/antigravity-in-chrome'
+    if ($Force -or $isOurs) {
+        Remove-Item -LiteralPath $pluginTarget -Recurse -Force
+        Write-Host "Removed $pluginTarget"
+    } else {
+        Write-Host "Kept $pluginTarget (it is not this project's plugin). Use -Force to remove it."
+    }
+}
+
 if (-not $NoMcpConfig) {
     $nodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($nodeCmd) {
@@ -55,4 +68,4 @@ if (-not $NoMcpConfig) {
 
 Write-Host ''
 Write-Host 'Done. Remove "Antigravity in Chrome" from chrome://extensions (and Edge / Brave if used),'
-Write-Host 'then refresh the MCP servers in Antigravity.'
+Write-Host 'then restart Antigravity.'

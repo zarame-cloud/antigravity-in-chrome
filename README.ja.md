@@ -45,11 +45,11 @@ Antigravity in Chrome は、**Google Antigravity** のエージェントを、�
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-   依存パッケージのインストール、Chrome・Edge・Brave 向けの Native Messaging ホスト登録、および Antigravity の `mcp_config.json` への `agy-chrome` サーバー追加を行います（元の設定ファイルのバックアップが同じ場所に保存されます）。設定ファイルを手動で編集したい場合は `-NoMcpConfig` を付けて実行してください。
+   依存パッケージのインストール、Chrome・Edge・Brave 向けの Native Messaging ホスト登録、および Antigravity の `mcp_config.json` への `agy-chrome` サーバー追加を行います（元の設定ファイルのバックアップが同じ場所に保存されます）。あわせて、ブラウザ操作には Antigravity 組み込みのブラウザサブエージェントではなく `agy-chrome` を使うようエージェントに指示する、小さな Antigravity プラグインも入れます。`mcp_config.json` を手動で編集したい場合は `-NoMcpConfig` を、プラグインを入れない場合は `-NoPlugin` を付けて実行してください。
 
 3. **拡張機能を読み込む** : `chrome://extensions`（Edge は `edge://extensions`、Brave は `brave://extensions`）を開き、**デベロッパー モード**をオンにして**パッケージ化されていない拡張機能を読み込む**をクリックし、`extension` フォルダーを選択します。デベロッパー モードはオンのままにしてください（オフにすると Chrome がこの拡張機能を無効にします）。
 
-4. Antigravity で **MCP サーバーを再読み込み**するか、Antigravity を再起動します。
+4. MCP サーバーとプラグインを読み込ませるため、**Antigravity を再起動**します。
 
 5. **試してみる** : エージェントに「*Chrome で example.com を開いてページタイトルを教えて*」と依頼してみてください。シアン色のタブグループが現れ、拡張機能がブラウザをデバッグ中であることを示すバーが Chrome に表示され、ページに発光する枠線が付きます。
 
@@ -70,7 +70,7 @@ git pull
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-その後、`chrome://extensions` で拡張機能の再読み込みボタンを押し、Antigravity で MCP サーバーを再読み込みします。
+その後、`chrome://extensions` で拡張機能の再読み込みボタンを押し、Antigravity を再起動します。
 
 ## アンインストール
 
@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-その後、`chrome://extensions`（Edge や Brave で使用していた場合はそちらも）から拡張機能を削除し、Antigravity で MCP サーバーを再読み込みします。
+その後、`chrome://extensions`（Edge や Brave で使用していた場合はそちらも）から拡張機能を削除し、Antigravity を再起動します。
 
 ## トラブルシューティング
 
@@ -93,6 +93,8 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ## セキュリティ
 
 エージェントはサインイン済みの実際のブラウザプロファイル上で動作します。使用前に [SECURITY.md](SECURITY.md) を確認してください。特に、エージェントへ指示を送り込もうとする Web ページに関する注意点と、同じ Windows アカウント上で動作する他のプログラムに関する箇所をお読みください。
+
+Antigravity 組み込みのブラウザサブエージェントは、Chrome のリモートデバッグを通じて接続し、ブラウザ全体へのアクセスを求めます。プラグインはエージェントにこれを使わないよう指示しますが、使う予定がなければ `chrome://inspect/#remote-debugging` でリモートデバッグもオフにしてください。Antigravity in Chrome はリモートデバッグを使わないため、オフにしても動作します。
 
 ## 制限事項
 

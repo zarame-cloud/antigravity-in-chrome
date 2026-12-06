@@ -45,11 +45,11 @@ It works without `--remote-debugging-port` and without opening any network port.
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-   It installs the dependencies, registers the Native Messaging host for Chrome, Edge and Brave, and adds an `agy-chrome` server to Antigravity's `mcp_config.json` (a backup of that file is saved next to it). Add `-NoMcpConfig` if you prefer to edit the file yourself.
+   It installs the dependencies, registers the Native Messaging host for Chrome, Edge and Brave, and adds an `agy-chrome` server to Antigravity's `mcp_config.json` (a backup of that file is saved next to it). It also installs a small Antigravity plugin that tells the agent to use `agy-chrome` for browser tasks instead of Antigravity's built-in browser subagent. Add `-NoMcpConfig` if you prefer to edit `mcp_config.json` yourself, or `-NoPlugin` to skip the plugin.
 
 3. **Load the extension** — open `chrome://extensions` (or `edge://extensions`, `brave://extensions`), turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder. Keep Developer mode on; Chrome disables unpacked extensions when it is off.
 
-4. **Refresh the MCP servers** in Antigravity, or restart Antigravity.
+4. **Restart Antigravity** so it loads the MCP server and the plugin.
 
 5. **Try it** — ask the agent: *"Open example.com in Chrome and tell me the page title."* A cyan tab group appears, Chrome shows a bar saying that the extension is debugging the browser, and the page gets the glowing frame.
 
@@ -70,7 +70,7 @@ git pull
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Then press the reload button of the extension in `chrome://extensions` and refresh the MCP servers in Antigravity.
+Then press the reload button of the extension in `chrome://extensions` and restart Antigravity.
 
 ## Uninstall
 
@@ -78,7 +78,7 @@ Then press the reload button of the extension in `chrome://extensions` and refre
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-Then remove the extension from `chrome://extensions` (and Edge or Brave if you used them) and refresh the MCP servers in Antigravity.
+Then remove the extension from `chrome://extensions` (and Edge or Brave if you used them) and restart Antigravity.
 
 ## Troubleshooting
 
@@ -93,6 +93,8 @@ Then remove the extension from `chrome://extensions` (and Edge or Brave if you u
 ## Security
 
 The agent acts in your real browser profile, where you are signed in. Read [SECURITY.md](SECURITY.md) before you use it, in particular the parts about web pages that try to instruct the agent and about other programs running under your Windows account.
+
+Antigravity's built-in browser subagent connects through Chrome's remote debugging and asks for access to your whole browser. The plugin tells the agent not to use it, but if you never need it, also turn off remote debugging at `chrome://inspect/#remote-debugging`. Antigravity in Chrome does not use remote debugging, so it keeps working.
 
 ## Limitations
 

@@ -30,6 +30,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
   "agy-chrome": { "command": "<path to node.exe>", "args": ["<folder>\\mcp-server\\server.mjs"] }
   ```
 
+- It also copies a small Antigravity plugin to `%USERPROFILE%\.gemini\config\plugins\antigravity-in-chrome`. Its rules tell you to use `agy-chrome` instead of the built-in `browser` subagent. Pass `-NoPlugin` if the user does not want it.
 - If it fails, show the user the error. Do not work around it by editing the registry or browser settings yourself.
 
 ## 4. Ask the human to load the extension (you cannot do this)
@@ -40,9 +41,9 @@ Tell the user:
 
 Give them the full path of the `extension` folder, which `install.ps1` prints at the end.
 
-## 5. Ask the human to refresh the MCP servers
+## 5. Ask the human to restart Antigravity
 
-The new `agy-chrome` server appears after the user refreshes the MCP servers in Antigravity or restarts Antigravity.
+The new `agy-chrome` server and the plugin's rules are loaded after the user restarts Antigravity.
 
 ## 6. Verify
 
@@ -51,6 +52,7 @@ Use the `agy-chrome` tools: `list_pages`, then `new_page` with `https://example.
 ## Do not
 
 - Do not use `--remote-debugging-port`, `--load-extension`, browser policies or any other way to load the extension or control the browser.
+- Do not use Antigravity's built-in `browser` subagent or `chrome_devtools` for the user's browser. They ask for access to the whole browser through remote debugging.
 - Do not open network ports or WebSocket servers for this tool.
 - Do not edit the Windows registry by hand. `install.ps1` and `uninstall.ps1` handle it.
 

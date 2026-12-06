@@ -6,12 +6,14 @@
     2. Installs runtime dependencies (npm ci --omit=dev)
     3. Registers the Native Messaging host for Chrome, Edge, Brave and Chromium (HKCU)
     4. Adds the "agy-chrome" MCP server to Antigravity's mcp_config.json (skip with -NoMcpConfig)
+    5. Installs the Antigravity plugin with the browser routing rules (skip with -NoPlugin)
 
   Loading the extension is a manual step; see README.md.
 #>
 [CmdletBinding()]
 param(
     [switch]$NoMcpConfig,
+    [switch]$NoPlugin,
     [string]$McpServerName = 'agy-chrome'
 )
 
@@ -94,10 +96,23 @@ if ($NoMcpConfig) {
     if ($LASTEXITCODE -ne 0) { throw "Could not update mcp_config.json (exit code $LASTEXITCODE)." }
 }
 
+# Antigravity loads rules from plugins under the global customization root (~/.gemini/config/plugins/<name>).
+if ($NoPlugin) {
+    Write-Step 'Skipped the Antigravity plugin (-NoPlugin)'
+} else {
+    Write-Step 'Installing the Antigravity plugin (browser routing rules)'
+    $pluginSource = Join-Path $root 'antigravity-plugin\antigravity-in-chrome'
+    $pluginTarget = Join-Path $env:USERPROFILE '.gemini\config\plugins\antigravity-in-chrome'
+    if (Test-Path -LiteralPath $pluginTarget) { Remove-Item -LiteralPath $pluginTarget -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pluginTarget) | Out-Null
+    Copy-Item -LiteralPath $pluginSource -Destination $pluginTarget -Recurse
+    Write-Host "    $pluginTarget"
+}
+
 $extensionDir = Join-Path $root 'extension'
 Write-Host ''
 Write-Host 'Done. Two manual steps remain:' -ForegroundColor Green
 Write-Host '  1. Load the extension: open chrome://extensions (edge://extensions, brave://extensions),'
 Write-Host '     turn on Developer mode, choose "Load unpacked" and select this folder:'
 Write-Host "       $extensionDir"
-Write-Host '  2. In Antigravity, refresh the MCP servers (or restart Antigravity).'
+Write-Host '  2. Restart Antigravity so it loads the MCP server and the plugin.'
